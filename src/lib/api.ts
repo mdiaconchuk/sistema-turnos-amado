@@ -15,15 +15,19 @@ export class ErrorApi extends Error {
 }
 
 // Envía JSON con cookies e interpreta los errores y la finalización de la sesión.
-export async function solicitar<T>(ruta: string, opciones: RequestInit = {}): Promise<T> {
+export async function solicitar<T>(
+  ruta: string,
+  opciones: RequestInit & { avisarSesionExpirada?: boolean } = {},
+): Promise<T> {
+  const { avisarSesionExpirada = true, ...opcionesFetch } = opciones;
   let respuesta: Response;
 
   try {
     respuesta = await fetch(ruta, {
-      ...opciones,
+      ...opcionesFetch,
       credentials: "same-origin",
       cache: "no-store",
-      headers: { "Content-Type": "application/json", ...opciones.headers },
+      headers: { "Content-Type": "application/json", ...opcionesFetch.headers },
     });
   } catch {
     throw new Error("No se pudo conectar con el servidor. Volvé a intentar.");
@@ -33,8 +37,8 @@ export async function solicitar<T>(ruta: string, opciones: RequestInit = {}): Pr
   if (respuesta.ok) return datos as T;
 
   const sesionFinalizada = respuesta.status === 401 && ruta !== "/api/auth/login";
-  if (sesionFinalizada && typeof window !== "undefined") {
-    window.location.replace("/login?sesion=expirada");
+  if (sesionFinalizada && !opcionesFetch.signal?.aborted && typeof window !== "undefined") {
+    window.location.replace(avisarSesionExpirada ? "/login?sesion=expirada" : "/login");
   }
 
   let mensaje = "No se pudo completar la solicitud.";

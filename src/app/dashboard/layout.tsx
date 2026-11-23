@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -22,6 +22,7 @@ const secciones = [
 // Comprueba la sesión y muestra la navegación y el contenido permitido para su rol.
 export default function MarcoDashboard({ children }: LayoutProps<"/dashboard">) {
   const [usuario, establecerUsuario] = useState<Usuario | null>(null);
+  const sesionValidada = useRef(false);
   const [error, establecerError] = useState("");
   const [cerrandoSesion, establecerCerrandoSesion] = useState(false);
   const ruta = usePathname();
@@ -34,8 +35,12 @@ export default function MarcoDashboard({ children }: LayoutProps<"/dashboard">) 
     // Consulta el usuario actual y redirige si su rol no permite acceder a la ruta.
     async function comprobarSesion() {
       try {
-        const { user } = await solicitar<RespuestaSesion>("/api/auth/me", { signal: controlador.signal });
+        const { user } = await solicitar<RespuestaSesion>("/api/auth/me", {
+          signal: controlador.signal,
+          avisarSesionExpirada: sesionValidada.current,
+        });
         if (controlador.signal.aborted) return;
+        sesionValidada.current = true;
         establecerUsuario(user);
         establecerError("");
         const esFacturista = user.role === "facturista";
