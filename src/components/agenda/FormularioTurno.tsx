@@ -12,6 +12,15 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogClose } from "@/components/ui/dialog";
 import { useConsultaApi } from "@/hooks/useConsultaApi";
 import { ErrorApi, mensajeError, solicitar } from "@/lib/api";
+import {
+  APPOINTMENT_GRACE_MINUTES,
+  HEALTH_INSURANCE_MAX_LENGTH,
+  PATIENT_NAME_MAX_LENGTH,
+  PHONE_MAX_LENGTH,
+  isAppointmentStartInFuture,
+  isValidPatientName,
+  isWithinAppointmentGracePeriod,
+} from "@/lib/validation";
 import type { EstadoTurno, RespuestaDisponibilidad } from "@/types/turnos";
 import type { PropiedadesFormularioTurno, PropiedadesPaciente } from "@/types/interfaz";
 
@@ -25,11 +34,19 @@ export function FormularioTurno({ turno, fechaInicial, horaInicial, alCerrar, al
   const [error, establecerError] = useState("");
   const disponibilidad = useConsultaApi<RespuestaDisponibilidad>(`/api/availability?from=${fecha}&to=${fecha}`);
   const dia = disponibilidad.datos?.days[0];
+  const puedeGestionarTurno = !turno || isWithinAppointmentGracePeriod(turno.date, turno.startTime);
 
   // Al editar se puede conservar el horario del propio turno.
-  const espacios = dia?.slots.filter((espacio) => espacio.status === "libre" || espacio.appointment?.id === turno?.id) ?? [];
-  const horaDisponible = espacios.some((espacio) => espacio.startTime === hora);
-  const puedeGuardar = !guardando && !disponibilidad.cargando && !disponibilidad.error && horaDisponible;
+  const espacios = dia?.slots.filter(
+    (espacio) =>
+      espacio.appointment?.id === turno?.id ||
+      (espacio.status === "libre" && isAppointmentStartInFuture(fecha, espacio.startTime))
+  ) ?? [];
+  const horarioActual = turno?.date === fecha && turno.startTime === hora;
+  const horaDisponible = espacios.some((espacio) => espacio.startTime === hora) &&
+    (isAppointmentStartInFuture(fecha, hora) || (horarioActual && puedeGestionarTurno));
+  const puedeGuardar = !guardando && puedeGestionarTurno && !disponibilidad.cargando &&
+    !disponibilidad.error && horaDisponible;
 
   // Cambia la fecha de consulta y actualiza los datos visibles.
   function seleccionarFecha(nuevaFecha: string) {
@@ -50,6 +67,10 @@ export function FormularioTurno({ turno, fechaInicial, horaInicial, alCerrar, al
   // Valida los campos básicos y espera la confirmación del backend para crear o editar.
   async function guardarTurno(evento: SubmitEvent<HTMLFormElement>) {
     evento.preventDefault();
+    if (turno && !isWithinAppointmentGracePeriod(turno.date, turno.startTime)) {
+      establecerError(`Se agotó el tiempo de gracia de ${APPOINTMENT_GRACE_MINUTES} minutos para modificar este turno.`);
+      return;
+    }
     if (!puedeGuardar) return;
     const formulario = new FormData(evento.currentTarget);
     const datos = {
@@ -62,6 +83,10 @@ export function FormularioTurno({ turno, fechaInicial, horaInicial, alCerrar, al
     };
     if (!datos.patientName || !datos.obraSocial) {
       establecerError("Completá el nombre y la obra social.");
+      return;
+    }
+    if (!isValidPatientName(datos.patientName)) {
+      establecerError("El nombre debe contener solo letras y espacios.");
       return;
     }
     establecerGuardando(true);
@@ -83,6 +108,10 @@ export function FormularioTurno({ turno, fechaInicial, horaInicial, alCerrar, al
   // Guarda el estado elegido y refresca la agenda después de la confirmación.
   async function cambiarEstado(nuevoEstado: EstadoTurno) {
     if (!turno || guardando || nuevoEstado === estado) return;
+    if (!isWithinAppointmentGracePeriod(turno.date, turno.startTime)) {
+      establecerError(`Se agotó el tiempo de gracia de ${APPOINTMENT_GRACE_MINUTES} minutos para cambiar el estado.`);
+      return;
+    }
     establecerGuardando(true);
     establecerError("");
 
@@ -103,6 +132,10 @@ export function FormularioTurno({ turno, fechaInicial, horaInicial, alCerrar, al
   // Solicita la cancelación al backend; luego cierra el diálogo y actualiza la agenda.
   async function cancelarTurno() {
     if (!turno || guardando) return;
+    if (!isWithinAppointmentGracePeriod(turno.date, turno.startTime)) {
+      establecerError(`Se agotó el tiempo de gracia de ${APPOINTMENT_GRACE_MINUTES} minutos para cancelar este turno.`);
+      return;
+    }
     establecerGuardando(true);
     establecerError("");
 
@@ -138,7 +171,7 @@ export function FormularioTurno({ turno, fechaInicial, horaInicial, alCerrar, al
         <DialogDescription className="sr-only">Datos y acciones del turno médico.</DialogDescription>
 
         <form onSubmit={guardarTurno} className="space-y-4">
-          <fieldset disabled={guardando} className="grid grid-cols-2 gap-4">
+          <fieldset disabled={guardando || !puedeGestionarTurno} className="grid grid-cols-2 gap-4">
             <Label className="campo grid leading-normal select-auto">
               Fecha
               <Input type="date" required value={fecha} onChange={(evento) => seleccionarFecha(evento.target.value)} />
@@ -160,6 +193,11 @@ export function FormularioTurno({ turno, fechaInicial, horaInicial, alCerrar, al
             </Label>
             <CamposPaciente turno={turno} />
           </fieldset>
+          {turno && !puedeGestionarTurno && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Se agotó el tiempo de gracia de {APPOINTMENT_GRACE_MINUTES} minutos; este turno ya no se puede modificar.
+            </p>
+          )}
           {disponibilidad.error && (
             <Alert variant="destructive" className="aviso-error block p-3">
               <p>{disponibilidad.error}</p>
@@ -182,7 +220,7 @@ export function FormularioTurno({ turno, fechaInicial, horaInicial, alCerrar, al
           </div>
         </form>
         {turno && (
-          <fieldset disabled={guardando} className="mt-5 space-y-4 border-t pt-5">
+          <fieldset disabled={guardando || !puedeGestionarTurno} className="mt-5 space-y-4 border-t pt-5">
             <Label className="campo grid leading-normal select-auto">
               Estado del turno
               <NativeSelect
@@ -226,7 +264,15 @@ function CamposPaciente({ turno }: PropiedadesPaciente) {
     <>
       <Label className="campo grid leading-normal select-auto col-span-2">
         Nombre completo
-        <Input name="patientName" required defaultValue={turno?.patientName} autoComplete="off" />
+        <Input
+          name="patientName"
+          required
+          maxLength={PATIENT_NAME_MAX_LENGTH}
+          pattern="[\p{L}\p{M} ]+"
+          title={`Hasta ${PATIENT_NAME_MAX_LENGTH} caracteres; solo letras y espacios`}
+          defaultValue={turno?.patientName}
+          autoComplete="off"
+        />
       </Label>
       <Label className="campo grid leading-normal select-auto">
         DNI
@@ -243,11 +289,11 @@ function CamposPaciente({ turno }: PropiedadesPaciente) {
       </Label>
       <Label className="campo grid leading-normal select-auto">
         Obra social
-        <Input name="obraSocial" required defaultValue={turno?.obraSocial} />
+        <Input name="obraSocial" required maxLength={HEALTH_INSURANCE_MAX_LENGTH} defaultValue={turno?.obraSocial} />
       </Label>
       <Label className="campo grid leading-normal select-auto col-span-2">
         Teléfono (opcional)
-        <Input name="phone" type="tel" defaultValue={turno?.phone ?? ""} />
+        <Input name="phone" type="tel" maxLength={PHONE_MAX_LENGTH} defaultValue={turno?.phone ?? ""} />
       </Label>
     </>
   );

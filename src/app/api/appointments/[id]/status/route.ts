@@ -3,6 +3,7 @@ import { apiError, requireRole } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { toApiAppointment } from "@/lib/appointments";
 import { parseId, STATUS_TRANSITIONS } from "@/lib/appointment-rules";
+import { isWithinAppointmentGracePeriod } from "@/lib/validation";
 
 export async function PATCH(
   request: Request,
@@ -37,6 +38,9 @@ export async function PATCH(
   if (!current) return apiError(404, "NOT_FOUND", "El turno no existe");
   if (current.status === "cancelado") {
     return apiError(409, "INVALID_STATE", "Un turno cancelado no se puede modificar");
+  }
+  if (!isWithinAppointmentGracePeriod(current.date, String(current.start_time).slice(0, 5))) {
+    return apiError(409, "INVALID_STATE", "Se agotó el tiempo de gracia para cambiar el estado");
   }
   if (!STATUS_TRANSITIONS[current.status]?.includes(status)) {
     return apiError(409, "INVALID_TRANSITION", `No se puede pasar de ${current.status} a ${status}`);

@@ -1,7 +1,15 @@
 import { NextResponse } from "next/server";
 import { apiError, requireRole } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isValidDate, isValidTime } from "@/lib/validation";
+import {
+  HEALTH_INSURANCE_MAX_LENGTH,
+  PATIENT_NAME_MAX_LENGTH,
+  PHONE_MAX_LENGTH,
+  isValidDate,
+  isValidPatientName,
+  isValidTime,
+  isWithinAppointmentGracePeriod,
+} from "@/lib/validation";
 import { checkSlotAvailable, toApiAppointment } from "@/lib/appointments";
 import { parseId } from "@/lib/appointment-rules";
 
@@ -35,6 +43,9 @@ export async function PATCH(
   if (current.status === "cancelado") {
     return apiError(409, "INVALID_STATE", "Un turno cancelado no se puede modificar");
   }
+  if (!isWithinAppointmentGracePeriod(current.date, String(current.start_time).slice(0, 5))) {
+    return apiError(409, "INVALID_STATE", "Se agotó el tiempo de gracia para modificar este turno");
+  }
 
   const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const update: Record<string, unknown> = {};
@@ -49,7 +60,12 @@ export async function PATCH(
   }
   if ("patientName" in body) {
     const v = text(body.patientName);
-    if (!v) return apiError(400, "VALIDATION_ERROR", "El nombre del paciente es obligatorio");
+    if (!isValidPatientName(v)) {
+      return apiError(400, "VALIDATION_ERROR", "El nombre debe contener solo letras y espacios");
+    }
+    if (v.length > PATIENT_NAME_MAX_LENGTH) {
+      return apiError(400, "VALIDATION_ERROR", `El nombre no puede superar los ${PATIENT_NAME_MAX_LENGTH} caracteres`);
+    }
     update.patient_name = v;
   }
   if ("dni" in body) {
@@ -60,10 +76,17 @@ export async function PATCH(
   if ("obraSocial" in body) {
     const v = text(body.obraSocial);
     if (!v) return apiError(400, "VALIDATION_ERROR", "La obra social es obligatoria");
+    if (v.length > HEALTH_INSURANCE_MAX_LENGTH) {
+      return apiError(400, "VALIDATION_ERROR", `La obra social no puede superar los ${HEALTH_INSURANCE_MAX_LENGTH} caracteres`);
+    }
     update.obra_social = v;
   }
   if ("phone" in body) {
-    update.phone = text(body.phone) || null;
+    const v = text(body.phone);
+    if (v.length > PHONE_MAX_LENGTH) {
+      return apiError(400, "VALIDATION_ERROR", `El teléfono no puede superar los ${PHONE_MAX_LENGTH} caracteres`);
+    }
+    update.phone = v || null;
   }
 
   if (Object.keys(update).length === 0) {

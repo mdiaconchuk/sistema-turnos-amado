@@ -1,7 +1,14 @@
 import { NextResponse } from "next/server";
 import { apiError, requireRole } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isValidDate, timeToMinutes, weekdayOf } from "@/lib/validation";
+import {
+  APPOINTMENT_SLOT_MINUTES,
+  MAX_SCHEDULE_MINUTES,
+  MIN_SCHEDULE_MINUTES,
+  isValidDate,
+  timeToMinutes,
+  weekdayOf,
+} from "@/lib/validation";
 
 const MAX_DAYS = 62;
 
@@ -40,7 +47,7 @@ export async function GET(request: Request) {
 
   const admin = createAdminClient();
   const [rangesRes, blockedRes, apptsRes] = await Promise.all([
-    admin.from("weekly_schedule").select("weekday, start_time, end_time, slot_minutes"),
+    admin.from("weekly_schedule").select("weekday, start_time, end_time"),
     admin.from("blocked_dates").select("date").gte("date", from).lte("date", to),
     admin
       .from("appointments")
@@ -63,10 +70,17 @@ export async function GET(request: Request) {
     if (blocked.has(date)) return { date, blocked: true, slots: [] };
 
     const minutes = new Set<number>();
-    for (const r of ranges.filter((x) => x.weekday === weekdayOf(date))) {
+    const weekday = weekdayOf(date);
+    if (weekday === 0 || weekday === 6) return { date, blocked: false, slots: [] };
+
+    for (const r of ranges.filter((x) => x.weekday === weekday)) {
       const start = timeToMinutes(String(r.start_time).slice(0, 5));
       const end = timeToMinutes(String(r.end_time).slice(0, 5));
-      for (let t = start; t + r.slot_minutes <= end; t += r.slot_minutes) minutes.add(t);
+      const boundedStart = Math.max(start, MIN_SCHEDULE_MINUTES);
+      const boundedEnd = Math.min(end, MAX_SCHEDULE_MINUTES);
+      for (let t = boundedStart; t + APPOINTMENT_SLOT_MINUTES <= boundedEnd; t += APPOINTMENT_SLOT_MINUTES) {
+        minutes.add(t);
+      }
     }
 
     const slots = Array.from(minutes)

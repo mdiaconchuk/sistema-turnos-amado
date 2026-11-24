@@ -1,5 +1,12 @@
 import { createAdminClient } from "@/lib/supabase/admin";
-import { timeToMinutes, weekdayOf } from "@/lib/validation";
+import {
+  APPOINTMENT_SLOT_MINUTES,
+  MAX_SCHEDULE_MINUTES,
+  MIN_SCHEDULE_MINUTES,
+  isAppointmentStartInFuture,
+  timeToMinutes,
+  weekdayOf,
+} from "@/lib/validation";
 
 export type AppointmentRow = {
   id: number;
@@ -30,6 +37,21 @@ export async function checkSlotAvailable(
   date: string,
   startTime: string
 ): Promise<{ ok: true } | { ok: false; message: string }> {
+  const weekday = weekdayOf(date);
+  const start = timeToMinutes(startTime);
+  if (weekday === 0 || weekday === 6) {
+    return { ok: false, message: "No se pueden asignar turnos los fines de semana" };
+  }
+  if (
+    start < MIN_SCHEDULE_MINUTES ||
+    start + APPOINTMENT_SLOT_MINUTES > MAX_SCHEDULE_MINUTES
+  ) {
+    return { ok: false, message: "El horario debe estar entre las 08:00 y las 20:00" };
+  }
+  if (!isAppointmentStartInFuture(date, startTime)) {
+    return { ok: false, message: "No se pueden asignar turnos en horarios que ya pasaron" };
+  }
+
   const admin = createAdminClient();
 
   const { data: blocked, error: blockedError } = await admin
@@ -42,15 +64,18 @@ export async function checkSlotAvailable(
 
   const { data: ranges, error: rangesError } = await admin
     .from("weekly_schedule")
-    .select("start_time, end_time, slot_minutes")
-    .eq("weekday", weekdayOf(date));
+    .select("start_time, end_time")
+    .eq("weekday", weekday);
   if (rangesError) throw rangesError;
 
-  const t = timeToMinutes(startTime);
   const fits = (ranges ?? []).some((r) => {
-    const start = timeToMinutes(r.start_time.slice(0, 5));
-    const end = timeToMinutes(r.end_time.slice(0, 5));
-    return t >= start && t + r.slot_minutes <= end && (t - start) % r.slot_minutes === 0;
+    const rangeStart = timeToMinutes(r.start_time.slice(0, 5));
+    const rangeEnd = timeToMinutes(r.end_time.slice(0, 5));
+    return (
+      start >= rangeStart &&
+      start + APPOINTMENT_SLOT_MINUTES <= rangeEnd &&
+      (start - rangeStart) % APPOINTMENT_SLOT_MINUTES === 0
+    );
   });
   if (!fits) return { ok: false, message: "El horario no está dentro de la atención" };
 

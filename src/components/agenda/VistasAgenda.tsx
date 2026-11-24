@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { mostrarFecha } from "@/lib/fechas";
+import { isAppointmentStartInFuture, isWithinAppointmentGracePeriod } from "@/lib/validation";
 import type { PropiedadesAgendaDiaria, PropiedadesAgendaSemanal } from "@/types/interfaz";
 
 // Presenta los espacios del día y permite seleccionar uno para reservar o editar.
@@ -35,28 +36,43 @@ export function AgendaDiaria({ dia, deshabilitada, alSeleccionar }: PropiedadesA
             </TableRow>
           </TableHeader>
           <TableBody>
-            {dia.slots.map((espacio) => (
-              <TableRow key={espacio.startTime} data-estado={espacio.status}>
-                <TableCell className="font-medium">{espacio.startTime}</TableCell>
-                <TableCell>{espacio.appointment?.patientName ?? "Disponible"}</TableCell>
-                <TableCell>{espacio.appointment?.dni ?? "—"}</TableCell>
-                <TableCell>{espacio.appointment?.obraSocial ?? "—"}</TableCell>
-                <TableCell>
-                  <Badge variant="outline" className={`h-auto rounded-full px-3 py-1 text-xs font-normal capitalize estado-${espacio.status}`}>
-                    {espacio.status}
-                  </Badge>
-                </TableCell>
-                <TableCell>
-                  <Button
-                    variant={espacio.status === "libre" ? "secondary" : "outline"}
-                    disabled={deshabilitada}
-                    onClick={() => alSeleccionar(dia, espacio)}
-                  >
-                    {espacio.status === "libre" ? "Reservar" : "Ver / editar"}
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
+            {dia.slots.map((espacio) => {
+              const pasado = !isAppointmentStartInFuture(dia.date, espacio.startTime);
+              const pasadoLibre = pasado && espacio.status === "libre";
+              const estadoVisual = pasado ? "pasado" : espacio.status;
+
+              return (
+                <TableRow
+                  key={espacio.startTime}
+                  data-estado={espacio.status}
+                  className={pasado ? "bg-muted/40 text-muted-foreground" : undefined}
+                >
+                  <TableCell className="font-medium">{espacio.startTime}</TableCell>
+                  <TableCell>{espacio.appointment?.patientName ?? (pasadoLibre ? "—" : "Disponible")}</TableCell>
+                  <TableCell>{espacio.appointment?.dni ?? "—"}</TableCell>
+                  <TableCell>{espacio.appointment?.obraSocial ?? "—"}</TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className={`h-auto rounded-full px-3 py-1 text-xs font-normal capitalize estado-${estadoVisual}`}>
+                      {pasadoLibre ? "pasado" : espacio.status}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <Button
+                      variant={espacio.status === "libre" ? "secondary" : "outline"}
+                      className={pasado ? "opacity-60" : undefined}
+                      disabled={
+                        deshabilitada ||
+                        (espacio.status === "libre" && pasado) ||
+                        (!!espacio.appointment && !isWithinAppointmentGracePeriod(dia.date, espacio.startTime))
+                      }
+                      onClick={() => alSeleccionar(dia, espacio)}
+                    >
+                      {pasadoLibre ? "Pasado" : espacio.status === "libre" ? "Reservar" : "Ver / editar"}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       )}
@@ -108,19 +124,27 @@ export function AgendaSemanal({ dias, deshabilitada, alSeleccionar }: Propiedade
                   );
                 }
 
+                const pasado = !isAppointmentStartInFuture(dia.date, espacio.startTime);
+                const pasadoLibre = pasado && espacio.status === "libre";
+                const estadoVisual = pasado ? "pasado" : espacio.status;
+
                 return (
                   <TableCell key={dia.date} className="align-top !p-1">
                     <Button
                       type="button"
                       variant="ghost"
-                      disabled={deshabilitada}
+                      disabled={
+                        deshabilitada ||
+                        pasadoLibre ||
+                        (!!espacio.appointment && !isWithinAppointmentGracePeriod(dia.date, espacio.startTime))
+                      }
                       onClick={() => alSeleccionar(dia, espacio)}
-                      className={`block h-auto min-h-18 w-full rounded-md border p-2 text-left text-xs font-normal whitespace-normal focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 estado-${espacio.status}`}
+                      className={`block h-auto min-h-18 w-full rounded-md border p-2 text-left text-xs font-normal whitespace-normal focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 estado-${estadoVisual} ${pasado ? "opacity-60" : ""}`}
                     >
                       <span className="block font-medium">
-                        {espacio.appointment?.patientName ?? "Disponible"}
+                        {espacio.appointment?.patientName ?? (pasadoLibre ? "Horario pasado" : "Disponible")}
                       </span>
-                      <span className="mt-1 block capitalize">{espacio.status}</span>
+                      <span className="mt-1 block capitalize">{pasadoLibre ? "pasado" : espacio.status}</span>
                     </Button>
                   </TableCell>
                 );

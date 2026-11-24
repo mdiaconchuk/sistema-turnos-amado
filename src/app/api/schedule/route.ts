@@ -1,7 +1,14 @@
 import { NextResponse } from "next/server";
 import { apiError, requireRole } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isValidTime, timeToMinutes } from "@/lib/validation";
+import {
+  APPOINTMENT_SLOT_MINUTES,
+  MAX_SCHEDULE_MINUTES,
+  MIN_SCHEDULE_MINUTES,
+  isAppointmentStartInFuture,
+  isValidTime,
+  timeToMinutes,
+} from "@/lib/validation";
 import { slotFitsRanges, todayInArgentina, type Range } from "@/lib/schedule";
 
 export async function GET() {
@@ -11,7 +18,7 @@ export async function GET() {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("weekly_schedule")
-    .select("weekday, start_time, end_time, slot_minutes")
+    .select("weekday, start_time, end_time")
     .order("weekday", { ascending: true })
     .order("start_time", { ascending: true });
   if (error) return apiError(500, "INTERNAL_ERROR", "No se pudo leer el horario");
@@ -21,7 +28,7 @@ export async function GET() {
       weekday: r.weekday,
       startTime: String(r.start_time).slice(0, 5),
       endTime: String(r.end_time).slice(0, 5),
-      slotMinutes: r.slot_minutes,
+      slotMinutes: APPOINTMENT_SLOT_MINUTES,
     })),
   });
 }
@@ -48,8 +55,8 @@ export async function PUT(request: Request) {
     const endTime = r.endTime;
     const slotMinutes = r.slotMinutes;
 
-    if (typeof weekday !== "number" || !Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
-      return apiError(400, "VALIDATION_ERROR", "weekday debe ser un entero entre 0 (domingo) y 6 (sábado)");
+    if (typeof weekday !== "number" || !Number.isInteger(weekday) || weekday < 1 || weekday > 5) {
+      return apiError(400, "VALIDATION_ERROR", "weekday debe ser un día entre lunes (1) y viernes (5)");
     }
     if (!isValidTime(startTime) || !isValidTime(endTime)) {
       return apiError(400, "VALIDATION_ERROR", "startTime y endTime deben tener formato HH:mm");
@@ -57,8 +64,14 @@ export async function PUT(request: Request) {
     if (timeToMinutes(endTime) <= timeToMinutes(startTime)) {
       return apiError(400, "VALIDATION_ERROR", "endTime debe ser posterior a startTime");
     }
-    if (typeof slotMinutes !== "number" || !Number.isInteger(slotMinutes) || slotMinutes < 5 || slotMinutes > 240) {
-      return apiError(400, "VALIDATION_ERROR", "slotMinutes debe ser un entero entre 5 y 240");
+    if (
+      timeToMinutes(startTime) < MIN_SCHEDULE_MINUTES ||
+      timeToMinutes(endTime) > MAX_SCHEDULE_MINUTES
+    ) {
+      return apiError(400, "VALIDATION_ERROR", "Los rangos deben estar entre las 08:00 y las 20:00");
+    }
+    if (slotMinutes !== APPOINTMENT_SLOT_MINUTES) {
+      return apiError(400, "VALIDATION_ERROR", `slotMinutes debe ser ${APPOINTMENT_SLOT_MINUTES}`);
     }
     ranges.push({ weekday, startTime, endTime, slotMinutes });
   }
@@ -88,7 +101,9 @@ export async function PUT(request: Request) {
   if (futureError) return apiError(500, "INTERNAL_ERROR", "No se pudieron revisar los turnos");
 
   const conflicts = (future ?? []).filter(
-    (a) => !slotFitsRanges(a.date, String(a.start_time).slice(0, 5), ranges)
+    (a) =>
+      isAppointmentStartInFuture(a.date, String(a.start_time).slice(0, 5)) &&
+      !slotFitsRanges(a.date, String(a.start_time).slice(0, 5), ranges)
   );
   if (conflicts.length > 0) {
     return NextResponse.json(

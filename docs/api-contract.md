@@ -14,9 +14,9 @@
 | 403 | FORBIDDEN / NO_ROLE | Rol sin permiso |
 | 404 | NOT_FOUND | El recurso no existe |
 | 409 | SLOT_TAKEN | El horario ya está ocupado |
-| 409 | INVALID_TRANSITION / INVALID_STATE | Cambio de estado no permitido / turno cancelado |
+| 409 | INVALID_TRANSITION / INVALID_STATE | Cambio no permitido / turno cancelado o fuera del tiempo de gracia |
 | 409 | CONFLICTS_PENDING | Hay turnos que resolver antes de aplicar el cambio (`details.appointments`) |
-| 422 | SLOT_NOT_AVAILABLE | Fuera del horario de atención o fecha bloqueada |
+| 422 | SLOT_NOT_AVAILABLE | Horario pasado, fin de semana, fuera de atención o fecha bloqueada |
 
 ## Permisos
 - **secretaria**: todo.
@@ -35,7 +35,7 @@
   "blocked": false,
   "slots": [
     { "startTime": "09:00", "status": "libre" },
-    { "startTime": "09:30", "status": "reservado",
+    { "startTime": "09:15", "status": "reservado",
       "appointment": { "id": 12, "patientName": "Ana Pérez", "dni": "30111222", "obraSocial": "OSDE", "phone": null } }
   ] } ] }
 ```
@@ -49,10 +49,12 @@ Objeto turno: `{ id, date, startTime, patientName, dni, obraSocial, phone, statu
 - `POST /api/appointments/:id/cancel` → `200 { "ok": true }`. Elimina físicamente el registro y libera el horario. Los registros cancelados anteriores no se eliminan automáticamente.
 - `PATCH /api/appointments/:id/status` `{ "status": "reservado" | "atendido" | "ausente" }` → `200 { appointment }`
   - Cancelar no va por acá, sino por `/cancel`.
-  - Reservado → atendido | ausente. Atendido ↔ ausente. Atendido | ausente → reservado. Sin validar fecha ni hora.
+  - Reservado → atendido | ausente. Atendido ↔ ausente. Atendido | ausente → reservado; solo hasta 15 minutos después de la hora de inicio.
+- No se asignan turnos en horarios pasados ni los fines de semana. Un turno existente se puede editar, cambiar de estado o cancelar hasta 15 minutos después de su hora de inicio.
+- Nombre: máximo 30 caracteres, solo letras y espacios. Obra social: máximo 40 caracteres. Teléfono: máximo 20 caracteres.
 
 ## Horario semanal (secretaria)
-- `GET /api/schedule` → `{ "ranges": [ { "weekday": 1, "startTime": "09:00", "endTime": "12:00", "slotMinutes": 30 } ] }`. `weekday`: 0 = domingo … 6 = sábado.
+- `GET /api/schedule` → `{ "ranges": [ { "weekday": 1, "startTime": "09:00", "endTime": "12:00", "slotMinutes": 20 } ] }`. `weekday`: lunes (1) a viernes (5); los rangos deben estar entre 08:00 y 20:00; cada turno dura 20 minutos.
 - `PUT /api/schedule` con el mismo cuerpo reemplaza el patrón completo. Si deja turnos futuros fuera del nuevo horario → `409 CONFLICTS_PENDING` con `details.appointments`; no se guarda nada ni se cancela nada.
 
 ## Fechas bloqueadas (secretaria)
@@ -68,6 +70,5 @@ Objeto turno: `{ id, date, startTime, patientName, dni, obraSocial, phone, statu
 
 ## Pendiente de acordar con el equipo
 - Quién administra horarios y bloqueos (acá: solo secretaria).
-- Reservas en fechas pasadas y anticipación máxima.
 - Si un mismo DNI puede tener varios turnos pendientes.
 - Exportar o imprimir el reporte.

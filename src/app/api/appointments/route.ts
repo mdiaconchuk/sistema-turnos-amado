@@ -1,7 +1,14 @@
 import { NextResponse } from "next/server";
 import { apiError, requireRole } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { isValidDate, isValidTime } from "@/lib/validation";
+import {
+  HEALTH_INSURANCE_MAX_LENGTH,
+  PATIENT_NAME_MAX_LENGTH,
+  PHONE_MAX_LENGTH,
+  isValidDate,
+  isValidPatientName,
+  isValidTime,
+} from "@/lib/validation";
 import { checkSlotAvailable, toApiAppointment } from "@/lib/appointments";
 
 export async function POST(request: Request) {
@@ -27,9 +34,20 @@ export async function POST(request: Request) {
 
   if (!isValidDate(date)) return apiError(400, "VALIDATION_ERROR", "Fecha inválida (YYYY-MM-DD)");
   if (!isValidTime(startTime)) return apiError(400, "VALIDATION_ERROR", "Hora inválida (HH:mm)");
-  if (!patientName) return apiError(400, "VALIDATION_ERROR", "El nombre del paciente es obligatorio");
+  if (!isValidPatientName(patientName)) {
+    return apiError(400, "VALIDATION_ERROR", "El nombre debe contener solo letras y espacios");
+  }
+  if (patientName.length > PATIENT_NAME_MAX_LENGTH) {
+    return apiError(400, "VALIDATION_ERROR", `El nombre no puede superar los ${PATIENT_NAME_MAX_LENGTH} caracteres`);
+  }
   if (!/^\d{6,10}$/.test(dni)) return apiError(400, "VALIDATION_ERROR", "El DNI debe tener solo números (6 a 10 dígitos)");
   if (!obraSocial) return apiError(400, "VALIDATION_ERROR", "La obra social es obligatoria");
+  if (obraSocial.length > HEALTH_INSURANCE_MAX_LENGTH) {
+    return apiError(400, "VALIDATION_ERROR", `La obra social no puede superar los ${HEALTH_INSURANCE_MAX_LENGTH} caracteres`);
+  }
+  if (phone && phone.length > PHONE_MAX_LENGTH) {
+    return apiError(400, "VALIDATION_ERROR", `El teléfono no puede superar los ${PHONE_MAX_LENGTH} caracteres`);
+  }
 
   const availability = await checkSlotAvailable(date, startTime);
   if (!availability.ok) return apiError(422, "SLOT_NOT_AVAILABLE", availability.message);

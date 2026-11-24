@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { apiError, requireRole } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseId } from "@/lib/appointment-rules";
+import { isWithinAppointmentGracePeriod } from "@/lib/validation";
 
 export async function POST(
   _request: Request,
@@ -23,6 +24,9 @@ export async function POST(
   if (!current) return apiError(404, "NOT_FOUND", "El turno no existe");
   if (current.status === "cancelado") {
     return apiError(409, "INVALID_STATE", "El turno ya está cancelado");
+  }
+  if (!isWithinAppointmentGracePeriod(current.date, String(current.start_time).slice(0, 5))) {
+    return apiError(409, "INVALID_STATE", "Se agotó el tiempo de gracia para cancelar este turno");
   }
 
   // Cancelar elimina el registro y libera el horario.
