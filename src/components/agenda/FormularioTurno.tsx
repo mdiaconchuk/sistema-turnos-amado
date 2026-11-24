@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useState, type SubmitEvent } from "react";
+import { useEffect, useState, type SubmitEvent } from "react";
 import { X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,9 +32,18 @@ export function FormularioTurno({ turno, fechaInicial, horaInicial, alCerrar, al
   const [confirmando, establecerConfirmando] = useState(false);
   const [guardando, establecerGuardando] = useState(false);
   const [error, establecerError] = useState("");
+  const [ahora, establecerAhora] = useState(() => Date.now());
   const disponibilidad = useConsultaApi<RespuestaDisponibilidad>(`/api/availability?from=${fecha}&to=${fecha}`);
   const dia = disponibilidad.datos?.days[0];
   const puedeGestionarTurno = !turno || isWithinAppointmentGracePeriod(turno.date, turno.startTime);
+  const turnoFuturo = turno
+    ? isAppointmentStartInFuture(turno.date, turno.startTime, new Date(ahora))
+    : false;
+
+  useEffect(() => {
+    const intervalo = window.setInterval(() => establecerAhora(Date.now()), 30_000);
+    return () => window.clearInterval(intervalo);
+  }, []);
 
   // Al editar se puede conservar el horario del propio turno.
   const espacios = dia?.slots.filter(
@@ -229,10 +238,15 @@ export function FormularioTurno({ turno, fechaInicial, horaInicial, alCerrar, al
                 onChange={(evento) => cambiarEstado(evento.target.value as EstadoTurno)}
               >
                 <NativeSelectOption value="reservado">Reservado</NativeSelectOption>
-                <NativeSelectOption value="atendido">Atendido</NativeSelectOption>
-                <NativeSelectOption value="ausente">Ausente</NativeSelectOption>
+                <NativeSelectOption value="atendido" disabled={turnoFuturo}>Atendido</NativeSelectOption>
+                <NativeSelectOption value="ausente" disabled={turnoFuturo}>Ausente</NativeSelectOption>
               </NativeSelect>
             </Label>
+            {turnoFuturo && (
+              <p className="text-sm text-muted-foreground">
+                Podrás marcarlo como atendido o ausente a partir de la hora del turno.
+              </p>
+            )}
 
             {!confirmando && (
               <Button variant="destructive" onClick={() => establecerConfirmando(true)}>

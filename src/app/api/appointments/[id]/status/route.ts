@@ -3,7 +3,10 @@ import { apiError, requireRole } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { toApiAppointment } from "@/lib/appointments";
 import { parseId, STATUS_TRANSITIONS } from "@/lib/appointment-rules";
-import { isWithinAppointmentGracePeriod } from "@/lib/validation";
+import {
+  isAppointmentStartInFuture,
+  isWithinAppointmentGracePeriod,
+} from "@/lib/validation";
 
 export async function PATCH(
   request: Request,
@@ -41,6 +44,12 @@ export async function PATCH(
   }
   if (!isWithinAppointmentGracePeriod(current.date, String(current.start_time).slice(0, 5))) {
     return apiError(409, "INVALID_STATE", "Se agotó el tiempo de gracia para cambiar el estado");
+  }
+  if (
+    status !== "reservado" &&
+    isAppointmentStartInFuture(current.date, String(current.start_time).slice(0, 5))
+  ) {
+    return apiError(409, "INVALID_STATE", "No se puede marcar un turno como atendido o ausente antes de su horario");
   }
   if (!STATUS_TRANSITIONS[current.status]?.includes(status)) {
     return apiError(409, "INVALID_TRANSITION", `No se puede pasar de ${current.status} a ${status}`);

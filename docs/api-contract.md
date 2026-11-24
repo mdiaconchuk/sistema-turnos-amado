@@ -49,7 +49,7 @@ Objeto turno: `{ id, date, startTime, patientName, dni, obraSocial, phone, statu
 - `POST /api/appointments/:id/cancel` → `200 { "ok": true }`. Elimina físicamente el registro y libera el horario. Los registros cancelados anteriores no se eliminan automáticamente.
 - `PATCH /api/appointments/:id/status` `{ "status": "reservado" | "atendido" | "ausente" }` → `200 { appointment }`
   - Cancelar no va por acá, sino por `/cancel`.
-  - Reservado → atendido | ausente. Atendido ↔ ausente. Atendido | ausente → reservado; solo hasta 15 minutos después de la hora de inicio.
+  - Reservado → atendido | ausente solo desde la hora del turno. Atendido ↔ ausente. Atendido | ausente → reservado; solo hasta 15 minutos después de la hora de inicio.
 - No se asignan turnos en horarios pasados ni los fines de semana. Un turno existente se puede editar, cambiar de estado o cancelar hasta 15 minutos después de su hora de inicio.
 - Nombre: máximo 30 caracteres, solo letras y espacios. Obra social: máximo 40 caracteres. Teléfono: máximo 20 caracteres.
 

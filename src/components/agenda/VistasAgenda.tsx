@@ -39,7 +39,9 @@ export function AgendaDiaria({ dia, deshabilitada, alSeleccionar }: PropiedadesA
             {dia.slots.map((espacio) => {
               const pasado = !isAppointmentStartInFuture(dia.date, espacio.startTime);
               const pasadoLibre = pasado && espacio.status === "libre";
-              const estadoVisual = pasado ? "pasado" : espacio.status;
+              const enGracia = !!espacio.appointment && isWithinAppointmentGracePeriod(dia.date, espacio.startTime);
+              const grisPasado = pasado && !enGracia;
+              const estadoVisual = grisPasado ? "pasado" : espacio.status;
 
               return (
                 <TableRow
@@ -59,7 +61,7 @@ export function AgendaDiaria({ dia, deshabilitada, alSeleccionar }: PropiedadesA
                   <TableCell>
                     <Button
                       variant={espacio.status === "libre" ? "secondary" : "outline"}
-                      className={pasado ? "opacity-60" : undefined}
+                      className={grisPasado ? "opacity-60" : undefined}
                       disabled={
                         deshabilitada ||
                         (espacio.status === "libre" && pasado) ||
@@ -126,7 +128,9 @@ export function AgendaSemanal({ dias, deshabilitada, alSeleccionar }: Propiedade
 
                 const pasado = !isAppointmentStartInFuture(dia.date, espacio.startTime);
                 const pasadoLibre = pasado && espacio.status === "libre";
-                const estadoVisual = pasado ? "pasado" : espacio.status;
+                const enGracia = !!espacio.appointment && isWithinAppointmentGracePeriod(dia.date, espacio.startTime);
+                const grisPasado = pasado && !enGracia;
+                const estadoVisual = grisPasado ? "pasado" : espacio.status;
 
                 return (
                   <TableCell key={dia.date} className="align-top !p-1">
@@ -139,7 +143,7 @@ export function AgendaSemanal({ dias, deshabilitada, alSeleccionar }: Propiedade
                         (!!espacio.appointment && !isWithinAppointmentGracePeriod(dia.date, espacio.startTime))
                       }
                       onClick={() => alSeleccionar(dia, espacio)}
-                      className={`block h-auto min-h-18 w-full rounded-md border p-2 text-left text-xs font-normal whitespace-normal focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 estado-${estadoVisual} ${pasado ? "opacity-60" : ""}`}
+                      className={`block h-auto min-h-18 w-full rounded-md border p-2 text-left text-xs font-normal whitespace-normal focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 estado-${estadoVisual} ${grisPasado ? "opacity-60" : ""}`}
                     >
                       <span className="block font-medium">
                         {espacio.appointment?.patientName ?? (pasadoLibre ? "Horario pasado" : "Disponible")}
